@@ -1,5 +1,5 @@
 import type { SearchObject, MessageStructureObject } from "imapflow";
-import { simpleParser, type ParsedMail } from "mailparser";
+import { simpleParser, type ParsedMail, type AddressObject } from "mailparser";
 import { convert as htmlToText } from "html-to-text";
 import type { EmailEntry } from "./types.js";
 import type { ImapClient } from "./client.js";
@@ -201,6 +201,12 @@ export interface EmailContent {
   from: string;
   /** Recipient email address(es) */
   to: string;
+  /** Cc address(es), if any */
+  cc?: string;
+  /** Reply-To address(es), if any */
+  replyTo?: string;
+  /** References header (space-separated Message-IDs), if any */
+  references?: string;
   /** ISO 8601 date string */
   date: string;
   /** Plain text body */
@@ -244,6 +250,17 @@ export function extractTextBody(parsed: ParsedMail): string {
  * Fetch the full content of a single email by its UID.
  * Parses MIME to extract clean text body and enumerate attachments.
  */
+/** Join a mailparser address field into one header-style string. */
+function addressText(
+  value: AddressObject | AddressObject[] | undefined
+): string | undefined {
+  if (!value) return undefined;
+  const text = Array.isArray(value)
+    ? value.map((a) => a.text).filter(Boolean).join(", ")
+    : value.text;
+  return text || undefined;
+}
+
 export async function fetchEmailContent(
   imapClient: ImapClient,
   uid: number,
@@ -288,6 +305,11 @@ export async function fetchEmailContent(
     );
 
     const messageId = parsed.messageId || msg.envelope?.messageId || "";
+    const cc = addressText(parsed.cc);
+    const replyTo = addressText(parsed.replyTo);
+    const references = Array.isArray(parsed.references)
+      ? parsed.references.join(" ")
+      : parsed.references;
     return {
       id: buildCompositeId(parsed.date || msg.envelope?.date || new Date(0), messageId),
       subject: parsed.subject || msg.envelope?.subject || "(no subject)",
@@ -302,6 +324,9 @@ export async function fetchEmailContent(
         parsed.date?.toISOString() ||
         msg.envelope?.date?.toISOString() ||
         "",
+      ...(cc ? { cc } : {}),
+      ...(replyTo ? { replyTo } : {}),
+      ...(references ? { references } : {}),
       body: extractTextBody(parsed),
       attachments,
     };

@@ -149,6 +149,44 @@ describe("createDraft", () => {
     expect(raw).toContain("References");
   });
 
+  it("uses the given References chain for replies", async () => {
+    const { imapClient, mockClient } = createMockImapClient({
+      mailboxes: [{ path: "Drafts", name: "Drafts", specialUse: "\\Drafts" }],
+    });
+
+    await createDraft(imapClient, "me@example.com", {
+      to: "alice@example.com",
+      subject: "Re: Planning",
+      body: "Reply",
+      inReplyTo: "2026-02-10T00:00:00.<parent@example.com>",
+      references: "<root@example.com> <parent@example.com>",
+    });
+
+    const raw = mockClient.append.mock.calls[0][1].toString("utf-8");
+    expect(raw).toMatch(/^In-Reply-To: <parent@example\.com>\r?$/m);
+    expect(raw).toMatch(
+      /^References: <root@example\.com> <parent@example\.com>\r?$/m
+    );
+  });
+
+  it("writes each address of a comma-separated list as its own mailbox", async () => {
+    const { imapClient, mockClient } = createMockImapClient({
+      mailboxes: [{ path: "Drafts", name: "Drafts", specialUse: "\\Drafts" }],
+    });
+
+    await createDraft(imapClient, "me@example.com", {
+      to: '"Doe, Jane" <jane@example.com>',
+      subject: "Test",
+      body: "Body",
+      cc: "bob@example.com, carol@example.com",
+    });
+
+    const raw = mockClient.append.mock.calls[0][1].toString("utf-8");
+    const headers = raw.split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, " ");
+    expect(headers).toMatch(/^Cc: <bob@example\.com>, <carol@example\.com>\r?$/m);
+    expect(headers).toMatch(/^To: .* <jane@example\.com>\r?$/m);
+  });
+
   it("sets CC and BCC when provided", async () => {
     const { imapClient, mockClient } = createMockImapClient({
       mailboxes: [{ path: "Drafts", name: "Drafts", specialUse: "\\Drafts" }],

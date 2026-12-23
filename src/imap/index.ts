@@ -17,6 +17,14 @@ export {
   updateDraft,
 } from "./drafts.js";
 export {
+  splitAddressList,
+  addressOf,
+  replySubject,
+  replyRecipients,
+  replyReferences,
+} from "./reply.js";
+export type { ReplySource, ReplyRecipients } from "./reply.js";
+export {
   buildCompositeId,
   parseCompositeId,
   resolveEmailId,

@@ -564,6 +564,100 @@ describe("handleToolCall — draft_reply", () => {
       })
     );
   });
+
+  describe("recipients, subject and threading", () => {
+    const ORIGINAL_ID = "2026-02-10T00:00:00.<parent@example.com>";
+
+    function original(fields: Record<string, unknown>) {
+      return {
+        id: ORIGINAL_ID,
+        subject: "Planning",
+        from: "alice@example.com",
+        to: "me@example.com",
+        date: "2026-02-10T00:00:00.000Z",
+        body: "Body",
+        attachments: [],
+        ...fields,
+      };
+    }
+
+    async function reply(fields: Record<string, unknown>, replyAll = false) {
+      mockResolveEmailId.mockResolvedValue({ uid: 100, mailbox: "INBOX" });
+      mockFetchContent.mockResolvedValue(original(fields));
+      mockCreateDraft.mockResolvedValue({
+        id: "2026-02-11T00:00:00.<reply@example.com>",
+        subject: "Re: Planning",
+        to: "alice@example.com",
+        date: "2026-02-11T00:00:00.000Z",
+      });
+      await handleToolCall(mockImapClient, "draft_reply", {
+        id: ORIGINAL_ID,
+        body: "Reply",
+        reply_all: replyAll,
+      });
+      return mockCreateDraft.mock.calls[0][2];
+    }
+
+    beforeEach(() => {
+      vi.stubEnv("IMAP_USER", "me@example.com");
+    });
+
+    it("replies to Reply-To instead of From", async () => {
+      const opts = await reply({ replyTo: "list@example.com" });
+      expect(opts.to).toBe("list@example.com");
+    });
+
+    it("keeps the original Cc on reply-all", async () => {
+      const opts = await reply(
+        {
+          to: "me@example.com, bob@example.com",
+          cc: "carol@example.com, dave@example.com",
+        },
+        true
+      );
+      expect(opts.to).toBe("alice@example.com");
+      expect(opts.cc).toBe("bob@example.com, carol@example.com, dave@example.com");
+    });
+
+    it("removes the user's address by parsed, case-insensitive match", async () => {
+      const opts = await reply(
+        {
+          to: '"Me" <ME@Example.com>, bob@example.com',
+          cc: "Me@EXAMPLE.COM",
+        },
+        true
+      );
+      expect(opts.cc).toBe("bob@example.com");
+    });
+
+    it("does not stack Re: prefixes of a different case", async () => {
+      const opts = await reply({ subject: "RE: Planning" });
+      expect(opts.subject).toBe("Re: Planning");
+    });
+
+    it("sets References to the parent's References plus its Message-ID", async () => {
+      const opts = await reply({
+        references: "<root@example.com> <middle@example.com>",
+      });
+      expect(opts.inReplyTo).toBe(ORIGINAL_ID);
+      expect(opts.references).toBe(
+        "<root@example.com> <middle@example.com> <parent@example.com>"
+      );
+    });
+
+    it("replies to the recipients of the user's own sent message", async () => {
+      const opts = await reply(
+        {
+          from: "Me <me@example.com>",
+          to: "alice@example.com, bob@example.com",
+          cc: "carol@example.com",
+        },
+        true
+      );
+      expect(opts.to).toBe("alice@example.com, bob@example.com");
+      expect(opts.cc).toBe("carol@example.com");
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------

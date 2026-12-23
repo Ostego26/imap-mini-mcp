@@ -32,6 +32,9 @@ import {
   addLabel,
   removeLabel,
   listLabels,
+  replySubject,
+  replyRecipients,
+  replyReferences,
 } from "../imap/index.js";
 
 // ---------------------------------------------------------------------------
@@ -412,8 +415,9 @@ const registry: ToolRegistration[] = [
     name: "draft_reply",
     description:
       "Create a reply draft to an existing email. " +
-      "Automatically derives recipient, subject (Re: prefix), and threading headers " +
-      "from the original email. Set reply_all to true to include original recipients as CC. " +
+      "Automatically derives recipient (Reply-To, else From), subject (Re: prefix), and " +
+      "threading headers (In-Reply-To, References) from the original email. " +
+      "Set reply_all to true to include the original To and CC recipients as CC. " +
       "Returns {id, subject, to, date} of the created draft.",
     inputSchema: {
       type: "object",
@@ -429,7 +433,7 @@ const registry: ToolRegistration[] = [
         reply_all: {
           type: "boolean",
           description:
-            "Include original To/CC recipients as CC (default: false).",
+            "Include the original To and CC recipients as CC, minus your own address (default: false).",
         },
         ...MAILBOX_HINT_SCHEMA,
       },
@@ -452,33 +456,32 @@ const registry: ToolRegistration[] = [
       if (!original)
         return errorResult(`Email not found for id "${id}".`);
 
-      // Derive "to" from original sender
-      const to = original.from;
-
-      // Derive subject with Re: prefix (avoid double Re:)
-      const subject = original.subject.startsWith("Re: ")
-        ? original.subject
-        : `Re: ${original.subject}`;
-
-      // Derive CC for reply-all: original to + cc, minus current user
-      let cc: string | undefined;
-      if (replyAll) {
-        const currentUser = (process.env.IMAP_USER || "").toLowerCase();
-        const allRecipients = original.to
-          .split(",")
-          .map((addr) => addr.trim())
-          .filter((addr) => addr.toLowerCase() !== currentUser && addr !== "");
-        if (allRecipients.length > 0) {
-          cc = allRecipients.join(", ");
-        }
-      }
-
       const sender = process.env.IMAP_USER || "";
+
+      // Reply-To before From; reply-all adds the original To + Cc. The
+      // user's own address is dropped, and a reply to the user's own sent
+      // message goes to that message's recipients.
+      const recipients = replyRecipients(original, [sender], replyAll);
+      if (recipients.to.length === 0)
+        return errorResult(
+          `Could not determine a recipient for a reply to "${id}".`
+        );
+      const to = recipients.to.join(", ");
+      const cc =
+        recipients.cc.length > 0 ? recipients.cc.join(", ") : undefined;
+
+      const subject = replySubject(original.subject);
+
+      // References = parent's References + parent's Message-ID
+      const { messageId } = parseCompositeId(original.id);
+      const references = replyReferences(original.references, messageId);
+
       const result = await createDraft(imapClient, sender, {
         to,
         subject,
         body,
         cc,
+        references: references || undefined,
         inReplyTo: id,
       });
       return jsonResult(result);

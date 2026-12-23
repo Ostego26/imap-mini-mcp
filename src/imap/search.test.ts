@@ -196,6 +196,61 @@ describe("fetchEmailContent", () => {
     expect(result!.attachments).toEqual([]);
   });
 
+  it("returns Cc, Reply-To and References when present", async () => {
+    const rawEmail = Buffer.from(
+      [
+        'From: "Doe, Jane" <jane@example.com>',
+        "To: me@example.com",
+        "Cc: bob@example.com, carol@example.com",
+        "Reply-To: list@example.com",
+        "References: <root@example.com>",
+        " <middle@example.com>",
+        "Subject: Threaded",
+        "Date: Tue, 10 Feb 2026 12:00:00 +0000",
+        "Message-ID: <threaded@example.com>",
+        "Content-Type: text/plain; charset=utf-8",
+        "",
+        "Body.",
+      ].join("\r\n")
+    );
+
+    const { imapClient } = createMockImapClient({
+      fetchOneResult: {
+        uid: 102,
+        envelope: { messageId: "<threaded@example.com>" },
+        source: rawEmail,
+      },
+    });
+
+    const result = await fetchEmailContent(imapClient, 102);
+    expect(result!.from).toBe('"Doe, Jane" <jane@example.com>');
+    expect(result!.cc).toBe("bob@example.com, carol@example.com");
+    expect(result!.replyTo).toBe("list@example.com");
+    expect(result!.references).toBe("<root@example.com> <middle@example.com>");
+  });
+
+  it("omits Cc, Reply-To and References when absent", async () => {
+    const rawEmail = Buffer.from(
+      [
+        "From: sender@example.com",
+        "To: receiver@example.com",
+        "Subject: Plain",
+        "Message-ID: <plain@example.com>",
+        "",
+        "Body.",
+      ].join("\r\n")
+    );
+
+    const { imapClient } = createMockImapClient({
+      fetchOneResult: { uid: 103, envelope: {}, source: rawEmail },
+    });
+
+    const result = await fetchEmailContent(imapClient, 103);
+    expect(result).not.toHaveProperty("cc");
+    expect(result).not.toHaveProperty("replyTo");
+    expect(result).not.toHaveProperty("references");
+  });
+
   it("detects attachments in multipart email", async () => {
     const boundary = "----boundary123";
     const rawEmail = Buffer.from(

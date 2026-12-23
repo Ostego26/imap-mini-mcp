@@ -1,6 +1,7 @@
 import { createMimeMessage } from "mimetext";
 import type { ImapClient } from "./client.js";
 import { buildCompositeId, parseCompositeId } from "./resolve.js";
+import { splitAddressList } from "./reply.js";
 
 export interface DraftOptions {
   to: string;
@@ -10,6 +11,11 @@ export interface DraftOptions {
   bcc?: string;
   /** Composite ID or raw Message-ID of the email being replied to */
   inReplyTo?: string;
+  /**
+   * Full References header for a reply (the parent's References plus the
+   * parent's Message-ID). Defaults to the In-Reply-To Message-ID alone.
+   */
+  references?: string;
 }
 
 export interface DraftResult {
@@ -56,20 +62,24 @@ function buildMessage(
 ): string {
   const msg = createMimeMessage();
 
+  // mimetext treats a string as a single mailbox, so a comma-separated list
+  // has to be split first or every address ends up in one display name.
   msg.setSender(sender);
-  msg.setTo(options.to);
+  msg.setTo(splitAddressList(options.to));
   msg.setSubject(options.subject);
 
-  if (options.cc) {
-    msg.setCc(options.cc);
+  const cc = splitAddressList(options.cc);
+  if (cc.length > 0) {
+    msg.setCc(cc);
   }
-  if (options.bcc) {
-    msg.setBcc(options.bcc);
+  const bcc = splitAddressList(options.bcc);
+  if (bcc.length > 0) {
+    msg.setBcc(bcc);
   }
 
   if (messageId) {
     msg.setHeader("In-Reply-To", messageId);
-    msg.setHeader("References", messageId);
+    msg.setHeader("References", options.references || messageId);
   }
 
   msg.addMessage({

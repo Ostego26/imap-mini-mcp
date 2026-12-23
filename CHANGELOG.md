@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This repository does not currently use release tags, so entries are grouped by date and major update scope.
 
+## 2026-12-23
+
+### Fixed
+- `draft_reply` replied to From even when the email had a Reply-To; it now uses Reply-To first
+- `draft_reply` with `reply_all` dropped the original Cc recipients; they are now kept
+- `draft_reply` removed the user's own address only on an exact string match, so `"Name" <Me@Example.com>` stayed in Cc; addresses are now compared parsed and case-insensitively
+- `draft_reply` checked for an existing "Re:" case-sensitively, producing subjects like "Re: RE: ..."
+- `draft_reply` set References to the parent's Message-ID only; it is now the parent's References followed by the parent's Message-ID
+- `draft_reply` on a message the user sent now replies to that message's recipients instead of to the user
+- `create_draft`, `draft_reply` and `update_draft` wrote a comma-separated `to`/`cc`/`bcc` list as a single mailbox; each address is now its own mailbox
+
+### Changed
+- `fetch_email_content` also returns `cc`, `replyTo` and `references` when the email has them
+
 ## 2026-08-16
 
 ### Fixed
